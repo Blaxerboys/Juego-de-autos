@@ -70,7 +70,7 @@
 - 1500
 - dart 1950
 - polara
-- challenger (1970, x 1981, 2008)
+- challenger (1970, x 1981, 2008, r/t)
 - aries
 - intrepid (1ra 2da gen)
 - charger (1969, 1987)
