@@ -1,0 +1,114 @@
+# 🔊 Arquitectura de Audio Avanzada ("FLAC Quality")
+
+Este documento detalla el diseño técnico, los sistemas procedurales, la acústica física y los perfiles de rendimiento para el motor de sonido de **Project Car RPG MMO** en **Unreal Engine 5**.
+
+---
+
+## 1. 🎯 Filosofía Sonora
+
+El objetivo es superar la compresión dinámica y los bucles estáticos de los juegos comerciales tradicionales, ofreciendo una experiencia de alta fidelidad (rango dinámico amplio, espacialización binaural y respuesta física orgánica) aprovechando la arquitectura nativa de UE5 y simulación de fluidos en tiempo real.
+
+---
+
+## 2. 🌐 Mapa Global de Sistemas
+
+El flujo de datos conecta la telemetría de las físicas directamente con motores de síntesis procedural y trazado de rayos acústicos, sin sobrecargar la red del MMO.
+
+```text
+┌───────────────────────────────────────────────────────────────────────────────────┐
+│                      1. FÍSICAS Y TELEMETRÍA (C++ / Blueprints)                   │
+│  • Motor: RPM, Throttle, Marcha, Boost   • Ruedas: Velocidad, Slip, PhysMaterial  │
+│  • Cámara: Ubicación, Ángulo, Ventanilla • Clima/Mapa: Lluvia, Bioma, Altura Z    │
+└───────────┬───────────────────────────────┬───────────────────────────┬───────────┘
+            │                               │                           │
+            ▼                               ▼                           ▼
+┌───────────────────────┐       ┌───────────────────────┐   ┌───────────────────────┐
+│  2A. MOTOR FÍSICO     │       │  2B. MOTOR GRANULAR   │   │ 2C. ENTORNO Y RUEDAS  │
+│   (engine-sim C++)    │       │  (MetaSounds Ligero)  │   │  (MetaSounds + Tags)  │
+│ • Ondas de presión    │       │ • Granos de muestras  │   │ • Rodadura / Derrape  │
+│ • Convolución escape  │       │ • Autos rivales / IA  │   │ • Piedras en chasis   │
+│ • Solo auto propio /  │       │ • Modo Competitivo    │   │ • Lluvia en chapa     │
+│   Escuadrón (Party)   │       │                       │   │ • Soundscape (Aves)   │
+└───────────┬───────────┘       └───────────┬───────────┘   └───────────┬───────────┘
+            │                               │                           │
+            └───────────────┬───────────────┘                           │
+                            ▼                                           ▼
+            ┌───────────────────────────────┐           ┌───────────────────────────┐
+            │    3. AUDIO RAY TRACING       │           │    4. SUBMIXES Y DSP      │
+            │ (Steam Audio / Audio Tracing) │           │  • Submix_Vehiculo        │
+            │ • Oclusión cabina/ventanilla  │──────────►│  • Submix_Ambiente        │
+            │ • Rebotes en túneles/muros    │           │  • Sidechain (Ducking)    │
+            └───────────────────────────────┘           └─────────────┬─────────────┘
+                                                                      │
+                                                                      ▼
+                                                        ┌───────────────────────────┐
+                                                        │   5. SALIDA BINAURAL      │
+                                                        │  • Spatialization HRTF    │
+                                                        │  • Sin compresión (FLAC)  │
+                                                        └───────────────────────────┘
+```
+
+---
+
+## 3. ⚙️ Arquitectura Híbrida del Motor y Rendimiento (Client-Side)
+
+Todo el procesamiento sonoro ocurre localmente en el cliente (`Client-Side`). El servidor únicamente replica variables numéricas mínimas (`RPM`, `Throttle`, `Marcha` y el ID de las piezas equipadas), evitando impacto en la latencia.
+
+### Sistemas de Generación
+* **Simulación Física Pura (`engine-sim` integrado en C++):** Calcula ondas de presión de aire y combustión a ~80 kHz sin muestras pregrabadas, conectándose a un `USynthComponent` en UE5. Permite que el cambio de levas, cilindrada o escapes altere el sonido de forma mecánica y real.
+* **Síntesis Granular (`MetaSounds`):** Divide grabaciones de motores reales en microfragmentos (granos) modulados por RPM y carga del motor. Garantiza bajo consumo de CPU.
+
+### Perfiles Configurables (Menú de Opciones)
+Para equilibrar la inmersión con el rendimiento competitivo en carreras multitudinarias, el jugador puede alternar en vivo entre cuatro modos:
+
+| Perfil de Audio | Auto Propio | Miembros del Grupo (Party) | Otros Jugadores / IA | Uso Ideal |
+| :--- | :--- | :--- | :--- | :--- |
+| **Competitivo** | Síntesis Granular | Síntesis Granular | Síntesis Granular | Máximos FPS y claridad en PvP. |
+| **Solo mi auto (Default)** | Simulación Física | Síntesis Granular | Síntesis Granular | Calidad máxima en el auto propio sin pérdida de FPS. |
+| **Escuadrón (Party)** | Simulación Física | Simulación Física | Síntesis Granular | Inmersión en equipo (hasta 4-5 autos). |
+| **Inmersión Total** | Simulación Física | Simulación Física | Simulación Física (por cercanía) | Paseos libres, hubs sociales y PCs de gama alta. |
+
+---
+
+## 4. 🎧 Perspectiva de Cámara y Audio Ray Tracing
+
+El vehículo se divide en múltiples emisores espaciales independientes (**Bloque Motor**, **Admisión/Turbo**, **Punta de Escape** y **Transmisión**) acoplados a un sistema de **Audio Ray Tracing** (ej. *Steam Audio*):
+
+* **Oclusión Dinámica por Carrocería:** Al cambiar a cámara interior (*Cockpit*), los rayos acústicos chocan contra una malla simplificada del chasis (`Low-Poly Acoustic Proxy`), atenuando naturalmente las frecuencias agudas y resaltando las vibraciones graves. Si el jugador baja la ventanilla, los rayos pasan sin obstrucción y entra el sonido exterior crudo.
+* **Acústica del Entorno:** Los rayos rebotan contra la geometría 3D del mapa, generando reflexiones tempranas y reverberación física real dentro de los túneles de *Neo-Tokio Subterráneo* o los cañones de *Ruta Arizona* sin necesidad de zonas de reverb manuales.
+
+---
+
+## 5. 🧱 Clase Personalizada: `UCustomPhysicalMaterial`
+
+Extensión de `UPhysicalMaterial` asignada a los suelos de cada bioma, techos de edificios y partes de la carrocería:
+
+| Variable | Tipo | Valores de Ejemplo | Función en el Motor de Audio |
+| :--- | :--- | :--- | :--- |
+| **`SurfaceID`** | `Enum` | `Asfalto`, `Tierra`, `Ripio`, `Barro`, `Adoquin`, `Chapa`, `Vidrio` | Selecciona el banco de síntesis de rodadura y derrape en MetaSounds. |
+| **`AcousticAbsorption`** | `Float` (0.0 - 1.0) | `0.10` (Hormigón) / `0.85` (Tierra/Selva) | Define cuánto sonido absorbe o rebota la superficie en el Audio Ray Tracing. |
+| **`AcousticTransmission`** | `Float` (0.0 - 1.0) | `0.15` (Chapa) / `0.60` (Vidrio) / `1.00` (Aire) | Define cuánto sonido atraviesa el material hacia la cabina. |
+| **`LooseDebrisDensity`** | `Float` (0.0 - 1.0) | `0.0` (Asfalto) / `0.9` (Camino Julio Cesare) | Controla la frecuencia de disparo de piedritas golpeando los guardabarros. |
+| **`RainResonanceType`** | `Enum` | `Ninguno`, `MetalCorrugado`, `Lona`, `Hormigon` | Determina el timbre de la lluvia al impactar contra el techo del auto o refugios. |
+
+---
+
+## 6. 🛞 Neumáticos, Superficies y Clima Procedural (MetaSounds)
+
+### A. Ruido de Rodadura y Chasis (`MS_RuedaSuperficie`)
+Se instancia un componente independiente en cada uno de los 4 guardabarros:
+* **Inputs:** `WheelSpeed` (*Float*), `SlipIntensity` (*Float*), `SurfaceIndex` (*Int32*), `DebrisFactor` (*Float*), `ChassisInsulation` (*Float*).
+* **Rodadura y Fricción:** Mezcla continua entre el zumbido de la banda de rodadura y el chirrido/arrastre de grava según el *Slip Ratio* y *Slip Angle* de cada neumático.
+* **Síntesis Estocástica de Piedras:** Al circular sobre tierra o ripio por encima de cierta velocidad (o al patinar), un nodo `Trigger Repeat` modulado aleatoriamente dispara micro-impactos desde un arreglo de muestras de golpes contra metal, variando tono y ganancia en cada impacto. Si el jugador aligera el chasis quitando paneles interiores en el taller RPG, aumenta el volumen y brillo de estos golpes desde la cabina.
+
+### B. Clima y Fauna Ambiental (`MS_ClimaVehiculo` + Plugin `Soundscape`)
+* **Lluvia Reactiva por Material:** Un `Line Trace` vertical desde el vehículo detecta el `RainResonanceType` superior. Si impacta sobre `MetalCorrugado` (techo del auto o galpones del *Puerto Industrial*), sintetiza gotas golpeando chapa moduladas por la velocidad del vehículo. Si detecta hormigón (puentes/túneles), atenúa la lluvia directa hacia un eco lejano.
+* **Viento Procedural:** Generadores de ruido rosa y blanco filtrados mediante nodos `Biquad Band-Pass` modulados por la velocidad del auto y la altitud (`Z`) en zonas de montaña.
+* **Fauna Dinámica (`Soundscape`):** Paletas por bioma (*Selva*, *Montaña*, *Desierto*) que generan cantos de aves en puntos 3D aleatorios. Vinculado mediante *Gameplay Tags* a las RPM del jugador: si el motor supera un umbral de decibelios, las aves se silencian de inmediato y regresan gradualmente al bajar las revoluciones.
+
+---
+
+## 7. 🎚️ Mezcla y Salida Binaural
+
+* **Submixes Separados:** Enrutamiento independiente hacia `Submix_Vehiculo` y `Submix_Ambiente`. Un compresor *Sidechain* sutil atenúa el ambiente entre `-3 dB` y `-6 dB` únicamente durante picos de aceleración máxima para mantener la claridad sin aplastar el rango dinámico.
+* **Masterización Sin Compresión:** Recursos importados en WAV 24-bit / 48 kHz sin limitadores agresivos en el Master, combinados con espacialización **Binaural (HRTF)** nativa para maximizar la escena sonora en auriculares abiertos de estudio.
