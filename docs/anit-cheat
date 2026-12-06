@@ -1,1 +1,49 @@
+# 🛡️ Arquitectura de Seguridad y Anti-Cheat
+
+Este documento define las medidas de seguridad, validación de físicas en red y protección de economía para evitar trampas en **Project Car RPG MMO** dentro de **Unreal Engine 5**.
+
+---
+
+## 1. 🏛️ Principio Base: Servidor Autoritativo
+
+Para proteger la integridad del MMO, el sistema sigue una arquitectura estrictamente **Server-Authoritative**: el cliente nunca tiene la autoridad final sobre su posición, velocidad o inventario.
+
+* **Validación de Entradas (Inputs):** El jugador envía únicamente sus comandos de control (acelerador, freno, dirección, embrague, marcha) y el servidor simula o valida el movimiento resultante mediante *Networked Physics* (Chaos Vehicles).
+* **Reconciliación (Reconciliation):** Si las coordenadas reportadas por un cliente difieren más allá de un margen de tolerancia respecto a la simulación del servidor, este corrige la posición del vehículo para neutralizar saltos o teletransportaciones.
+* **Economía e Inventario en Backend:** Todo el dinero, materiales de crafteo, propiedades de *housing* y estadísticas de piezas equipadas residen en la base de datos del servidor. Cualquier alteración local en la memoria RAM del cliente sobre caballos de fuerza (HP) o peso es ignorada.
+
+---
+
+## 2. 🏎️ Validación de Telemetría y Límites Físicos
+
+El servidor audita constantemente los datos de telemetría de cada vehículo en tiempo real para detectar software externo de manipulación (como *Cheat Engine* o *Speedhacks*):
+
+| Vector de Ataque | Método de Detección en Servidor | Acción Inmediata |
+| :--- | :--- | :--- |
+| **Speedhack (Aceleración de reloj)** | Comparación de *timestamps* y tasa de paquetes entrantes contra el reloj real del servidor. | Descarte de paquetes excedentes y desconexión por desincronización. |
+| **Velocidad / Potencia Alterada** | Cálculo dinámico del límite físico teórico según las piezas registradas en la base de datos (considerando pendiente del terreno y rebufo). | Marcado de cuenta (*Flag*) si el exceso es sostenido fuera de colisiones o caídas. |
+| **Agarre Infinito (Grip Hack)** | Auditoría de fuerzas G laterales en curvas frente al coeficiente de fricción del neumático equipado y el `SurfaceID` del suelo. | Invalidación del tiempo de vuelta y registro de anomalía. |
+| **Atajos / Teletransporte en Carrera** | Volúmenes de control (*Checkpoints*) secuenciales estrictos y validación de tiempo mínimo físico entre puntos según distancia. | Descalificación automática de la carrera actual. |
+
+---
+
+## 3. 🔒 Protección de Cliente y Récords
+
+### A. Integración con Epic Online Services (EOS)
+* Implementación de **Easy Anti-Cheat (EAC)** nativo de UE5 para verificar la integridad de los ejecutables, bloquear la lectura/escritura de memoria RAM y prevenir la inyección de DLLs no autorizadas.
+* Compatibilidad multiplataforma activa (incluyendo soporte para entornos Linux / Proton / Steam Deck).
+
+### B. Validación de Repeticiones (Ghost Validation)
+* Para las tablas de clasificación (*Leaderboards*) y récords contrarreloj en circuitos o rutas (como la *Ruta de las 1000 Curvas* o el *Camino Julio Cesare*), el cliente graba el historial de *inputs* fotograma a fotograma.
+* Al registrar un tiempo récord, el servidor o un trabajador dedicado (*Worker*) puede reproducir esa secuencia de *inputs* de forma acelerada (*headless*) sobre el motor físico oficial para confirmar que el resultado es legítimo.
+
+---
+
+## 4. ⚖️ Sistema de Sanciones Progresivas
+
+Para evitar alertar de inmediato a los desarrolladores de *cheats* sobre qué parámetro disparó la detección, el sistema aplica respuestas escalonadas:
+
+1. **Invalidación Silenciosa:** Si se detecta una anomalía física durante un evento, el jugador puede terminar la carrera, pero al cruzar la meta se anulan sus recompensas de dinero, experiencia y reputación.
+2. **Shadowban (Lobby Aislado):** Las cuentas marcadas repetidamente son redirigidas de forma transparente a instancias separadas del mundo abierto, donde solo interactúan y compiten contra otros jugadores marcados, protegiendo a la comunidad legítima y al mercado de skins.
+3. **Suspensión de Cuenta:** Bloqueo permanente aplicado en oleadas (*Ban Waves*) tras confirmar las reincidencias en los registros de telemetría.
 
