@@ -112,3 +112,6 @@ Se instancia un componente independiente en cada uno de los 4 guardabarros:
 
 * **Submixes Separados:** Enrutamiento independiente hacia `Submix_Vehiculo` y `Submix_Ambiente`. Un compresor *Sidechain* sutil atenúa el ambiente entre `-3 dB` y `-6 dB` únicamente durante picos de aceleración máxima para mantener la claridad sin aplastar el rango dinámico.
 * **Masterización Sin Compresión:** Recursos importados en WAV 24-bit / 48 kHz sin limitadores agresivos en el Master, combinados con espacialización **Binaural (HRTF)** nativa para maximizar la escena sonora en auriculares abiertos de estudio.
+
+# sonido suciedad
+ruta con ramas 80 km/h
